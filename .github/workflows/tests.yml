@@ -1,0 +1,105 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+# A new push to the same branch cancels the run that is still going.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api-tests:
+    name: API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type-check
+        run: npm run typecheck
+      # The setup step uses a browser once to save the logins.
+      - run: npx playwright install --with-deps chromium
+      # Playwright starts the app itself (see webServer in playwright.config.ts).
+      - name: Run API tests
+        run: npx playwright test --project=api
+      - name: Upload blob report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: blob-report-api
+          path: blob-report
+          retention-days: 7
+      - name: Upload traces of failed tests
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: traces-api
+          path: test-results
+          retention-days: 7
+
+  ui-tests:
+    name: UI tests (shard ${{ matrix.shard }}/2)
+    needs: api-tests # UI tests only run once the API tests pass
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # let both shards finish, so the report is complete
+      matrix:
+        shard: [1, 2] # the UI tests are split across two machines running at the same time
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run UI tests
+        run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/2
+      - name: Upload blob report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: blob-report-ui-${{ matrix.shard }}
+          path: blob-report
+          retention-days: 7
+      - name: Upload traces of failed tests
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: traces-ui-${{ matrix.shard }}
+          path: test-results
+          retention-days: 7
+
+  report:
+    name: Merge HTML report
+    needs: [api-tests, ui-tests]
+    if: ${{ !cancelled() }} # also when tests failed: that is when the report matters most
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Download blob reports
+        uses: actions/download-artifact@v4
+        with:
+          path: all-blob-reports
+          pattern: blob-report-*
+          merge-multiple: true
+      - name: Merge into one HTML report
+        run: npx playwright merge-reports --reporter html ./all-blob-reports
+      - name: Upload HTML report
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 14
