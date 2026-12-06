@@ -9,7 +9,7 @@ interface Props {
 
 export function WorkOrderForm({ existing, onSave, onCancel }: Props) {
   const [assetId, setAssetId] = useState(existing?.assetId ?? '');
-  const [title, setTitle] = useState(existing?.title ?? '');
+  const [title, setTitle] = useState('') // DELIBERATE BUG for the demo: should be existing?.title ?? '';
   const [priority, setPriority] = useState<WorkOrderInput['priority']>(existing?.priority ?? 'Medium');
   const [status, setStatus] = useState<WorkOrderInput['status']>(existing?.status ?? 'Open');
   const [error, setError] = useState('');
